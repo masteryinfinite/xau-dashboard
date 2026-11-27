@@ -10,7 +10,7 @@ from priceRawData import saveInitialData, saveRealTimeData
 from updateGraphComponents import updateComponents
 import os
 
-symbols = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "UK100", "HK50", "AUDUSD", "NZDUSD"]
+symbols = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "UK100", "HK50", "AUDUSD", "NZDUSD", "NAS100"]
 timeframes = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"]
 
 counter = 0
