@@ -1,23 +1,30 @@
-symbol_ranges = {
-    'XAUUSD': (1, 50, 1, 200),
-    'EURUSD': (50, 150, 200, 800),
-    'GBPUSD': (200, 500, 500, 1500),
-    'USDJPY': (300, 500, 3500, 5000),
-    'UK100': (10, 100, 100, 300),
-    'HK50': (50, 200, 500, 1200),
-    'AUDUSD': (50, 200, 400, 800),
-    'NZDUSD': (100, 300, 300, 1000),
-}
-
 def updateComponents(symbol):
-    domain_min_value = symbol_ranges[symbol][2]
-    domain_max_value = symbol_ranges[symbol][3]
-    domain_step = (domain_max_value - domain_min_value) / 10
-    domain_marks = {i: str(i) for i in range(domain_min_value, domain_max_value + 1, int(domain_step))}
+    # 每個品種的 [threshold_min, threshold_max, domain_min, domain_max]
+    symbol_ranges = {
+        "XAUUSD":  [0, 50, 20, 200],
+        "EURUSD":  [0, 30, 10, 100],
+        "GBPUSD":  [0, 30, 10, 100],
+        "USDJPY":  [0, 40, 15, 120],
+        "UK100":   [0, 80, 30, 300],
+        "HK50":    [0, 100, 40, 400],
+        "AUDUSD":  [0, 30, 10, 100],
+        "NZDUSD":  [0, 30, 10, 100],
+        "USTEC":   [0, 150, 50, 600],   # ← Nasdaq (US Tech 100)
+    }
 
-    threshold_min_value = symbol_ranges[symbol][0]
-    threshold_max_value = symbol_ranges[symbol][1]
-    threshold_step = (threshold_max_value - threshold_min_value) / 10
-    threshold_marks = {i: str(i) for i in range(threshold_min_value, threshold_max_value + 1, int(threshold_step))}
+    if symbol not in symbol_ranges:
+        # 預設值，防止再出現 KeyError
+        ranges = [0, 50, 20, 200]
+    else:
+        ranges = symbol_ranges[symbol]
 
-    return threshold_min_value, threshold_max_value, domain_min_value, domain_max_value, domain_marks, threshold_marks
+    threshold_min = ranges[0]
+    threshold_max = ranges[1]
+    domain_min = ranges[2]
+    domain_max = ranges[3]
+
+    # 產生 marks
+    domain_marks = {i: str(i) for i in range(domain_min, domain_max + 1, max(10, (domain_max - domain_min) // 8))}
+    threshold_marks = {i: str(i) for i in range(threshold_min, threshold_max + 1, max(5, (threshold_max - threshold_min) // 6))}
+
+    return threshold_min, threshold_max, domain_min, domain_max, domain_marks, threshold_marks
