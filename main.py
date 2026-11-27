@@ -38,14 +38,14 @@ dash_app.layout = html.Div([
         dcc.Dropdown(
             id='symbol-dropdown',
             options=[{'label': s, 'value': s} for s in symbols],
-            value='XAUUSD',
+            value='USTEC',
             style={'width': '200px'}
         ),
         html.Label("Timeframe"),
         dcc.Dropdown(
             id='timeframe-dropdown',
             options=[{'label': t, 'value': t} for t in timeframes],
-            value='M5',
+            value='M15',
             style={'width': '200px'}
         ),
         html.Label("Number of bars:"),
