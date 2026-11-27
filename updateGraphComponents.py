@@ -9,7 +9,7 @@ def updateComponents(symbol):
         "HK50":    [0, 100, 40, 400],
         "AUDUSD":  [0, 30, 10, 100],
         "NZDUSD":  [0, 30, 10, 100],
-        "USTEC":   [0, 150, 50, 600],   # ← Nasdaq (US Tech 100)
+        "USTEC":   [0, 150, 50, 1000],   # ← Nasdaq (US Tech 100)
     }
 
     if symbol not in symbol_ranges:
