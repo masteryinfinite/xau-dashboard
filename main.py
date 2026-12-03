@@ -52,10 +52,10 @@ dash_app.layout = html.Div([
         dcc.Slider(id='graph-bars-slider', min=2, max=300, step=1, value=100,
                    marks={i: str(i) for i in range(2, 301, 20)}),
         html.Label("Graph Height:"),
-        dcc.Slider(id='graph-height-slider', min=1000, max=2000, step=100, value=1500,
+        dcc.Slider(id='graph-height-slider', min=1000, max=2000, step=1, value=1500,
                    marks={i: str(i) for i in range(1000, 2001, 100)}),
         html.Label("Graph Width:"),
-        dcc.Slider(id='graph-width-slider', min=1000, max=2000, step=100, value=1500,
+        dcc.Slider(id='graph-width-slider', min=1000, max=2000, step=1, value=1500,
                    marks={i: str(i) for i in range(1000, 2001, 100)}),
     ], className='column'),
     html.Div([
@@ -64,7 +64,7 @@ dash_app.layout = html.Div([
         dcc.Slider(id='my-slider', min=0, max=50, step=1, value=75,
                    marks={i: str(i) for i in range(0, 51, 10)}),
         html.Label("Graph Domain:"),
-        dcc.Slider(id='graph-domain-slider', min=50, max=1200, step=50, value=600,
+        dcc.Slider(id='graph-domain-slider', min=50, max=1200, step=1, value=600,
                    marks={i: str(i) for i in range(50, 1201, 50)}),
     ], className='column')
 ],className='row', style={
