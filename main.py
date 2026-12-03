@@ -79,8 +79,10 @@ dash_app.layout = html.Div([
     Output('live-update-graph', 'figure'),
     Output('my-slider', 'min'),
     Output('my-slider', 'max'),
+    Output('my-slider', 'step'),          # ← 新增
     Output('graph-domain-slider', 'min'),
     Output('graph-domain-slider', 'max'),
+    Output('graph-domain-slider', 'step'),# ← 新增
     Output('graph-domain-slider', 'marks'),
     Output('my-slider', 'marks'),
     Output('slider-value-output', 'children'),
@@ -139,14 +141,14 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         height=graph_height,
         width=graph_width
     )
-
-    threshold_min, threshold_max, domain_min, domain_max, domain_marks, threshold_marks = updateComponents(symbol)
+    threshold_min, threshold_max, threshold_step, domain_min, domain_max, domain_step, domain_marks, threshold_marks = updateComponents(symbol)
 
     return (
         graph,
-        threshold_min, threshold_max,
-        domain_min, domain_max, domain_marks, threshold_marks,
-        f"Threshold: {value} | n_intervals: {n_intervals}"
+        threshold_min, threshold_max, threshold_step,
+        domain_min, domain_max, domain_step,
+        domain_marks, threshold_marks,
+        f"Threshold: {value} | Domain: {domain_value}"
     )
 
 
