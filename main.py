@@ -99,11 +99,13 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
     if not os.path.exists(folder_path):
         os.makedirs(folder_path)
 
-    # 簡單判斷是否需要重設 origin（轉品種 / 週期 / bars 大幅變化時）
+    # 轉 Symbol / Timeframe / Number of bars 時都重設 origin
     need_reset = False
     if fixed_origin is None:
         need_reset = True
-    elif fixed_origin.get("symbol") != symbol or fixed_origin.get("timeframe") != timeframe:
+    elif (fixed_origin.get("symbol") != symbol or 
+          fixed_origin.get("timeframe") != timeframe or 
+          fixed_origin.get("bars") != bars):
         need_reset = True
 
     prices = getPriceArray(symbol, timeframe, bars)
@@ -126,8 +128,9 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         fixed_origin = {
             "symbol": symbol,
             "timeframe": timeframe,
+            "bars": bars,                 # ← 新增
             "fixed_price": fixed_price,
-            "fixed_mid": fixed_price     # 簡化：用固定價格做 midpoint
+            "fixed_mid": fixed_price
         }
 
     fixed_mid = fixed_origin["fixed_mid"]
