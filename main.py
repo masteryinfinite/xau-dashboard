@@ -35,7 +35,7 @@ dash_app.layout = html.Div([
         dcc.Dropdown(
             id='symbol-dropdown',
             options=[{'label': s, 'value': s} for s in symbols],
-            value='XAUUSD',
+            value='USTEC',
             style={'width': '200px'}
         ),
         html.Label("Timeframe"),
