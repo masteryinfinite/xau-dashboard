@@ -3,7 +3,7 @@ from plotlyGraph import plotly_stock_prices
 from priceArray import getPriceArray
 import plotly.graph_objs as go
 import dash
-from dash import dcc, html, Input, Output
+from dash import dcc, html, Input, Output, State
 import dash_bootstrap_components as dbc
 from rangeCalculator import calculate_candlestick_range
 from priceRawData import saveInitialData, saveRealTimeData
@@ -12,10 +12,6 @@ import os
 
 symbols = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "UK100", "HK50", "AUDUSD", "NZDUSD", "USTEC"]
 timeframes = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"]
-
-counter = 0
-prevNumBars = 100
-prevTimeFrame = 'M5'
 
 app = Flask(__name__)
 
@@ -27,10 +23,11 @@ dash_app = dash.Dash(
 )
 
 dash_app.layout = html.Div([
+    dcc.Store(id='fixed-origin-store', data=None),  # 記住固定起始坐標
     dcc.Graph(id='live-update-graph'),
     dcc.Interval(
         id='interval-component',
-        interval=8 * 1000,  # 8 秒
+        interval=8 * 1000,
         n_intervals=0
     ),
     html.Div([
@@ -38,7 +35,7 @@ dash_app.layout = html.Div([
         dcc.Dropdown(
             id='symbol-dropdown',
             options=[{'label': s, 'value': s} for s in symbols],
-            value='USTEC',
+            value='XAUUSD',
             style={'width': '200px'}
         ),
         html.Label("Timeframe"),
@@ -61,16 +58,16 @@ dash_app.layout = html.Div([
     html.Div([
         html.Div(id='slider-value-output'),
         html.Label("Threshold:"),
-        dcc.Slider(id='my-slider', min=0, max=50, step=1, value=75,
+        dcc.Slider(id='my-slider', min=0, max=50, step=1, value=6,
                    marks={i: str(i) for i in range(0, 51, 10)}),
         html.Label("Graph Domain:"),
-        dcc.Slider(id='graph-domain-slider', min=50, max=1200, step=1, value=600,
-                   marks={i: str(i) for i in range(50, 1201, 50)}),
+        dcc.Slider(id='graph-domain-slider', min=20, max=200, step=5, value=70,
+                   marks={i: str(i) for i in range(20, 201, 20)}),
     ], className='column')
-],className='row', style={
+], className='row', style={
     'width': '85%',
     'margin': '0 auto',
-    'padding-bottom': '120px',   # ← 加多底部空間
+    'padding-bottom': '120px',
     'min-height': '100vh'
 })
 
@@ -79,13 +76,14 @@ dash_app.layout = html.Div([
     Output('live-update-graph', 'figure'),
     Output('my-slider', 'min'),
     Output('my-slider', 'max'),
-    Output('my-slider', 'step'),          # ← 新增
+    Output('my-slider', 'step'),
     Output('graph-domain-slider', 'min'),
     Output('graph-domain-slider', 'max'),
-    Output('graph-domain-slider', 'step'),# ← 新增
+    Output('graph-domain-slider', 'step'),
     Output('graph-domain-slider', 'marks'),
     Output('my-slider', 'marks'),
     Output('slider-value-output', 'children'),
+    Output('fixed-origin-store', 'data'),
     Input('interval-component', 'n_intervals'),
     Input('graph-height-slider', 'value'),
     Input('graph-width-slider', 'value'),
@@ -93,54 +91,66 @@ dash_app.layout = html.Div([
     Input('symbol-dropdown', 'value'),
     Input('timeframe-dropdown', 'value'),
     Input('graph-domain-slider', 'value'),
-    Input('graph-bars-slider', 'value')
+    Input('graph-bars-slider', 'value'),
+    State('fixed-origin-store', 'data')
 )
-def update_graph(n_intervals, graph_height, graph_width, value, symbol, timeframe, domain_value, bars):
-    global counter, prevNumBars, prevTimeFrame
-
+def update_graph(n_intervals, graph_height, graph_width, value, symbol, timeframe, domain_value, bars, fixed_origin):
     folder_path = os.path.join(os.getcwd(), "data")
     if not os.path.exists(folder_path):
         os.makedirs(folder_path)
 
-    if counter == 0 or bars != prevNumBars or timeframe != prevTimeFrame:
-        saveInitialData(bars, folder_path, symbol, timeframe)
-        counter += 1
-        prevNumBars = bars
-        prevTimeFrame = timeframe
-    else:
-        saveRealTimeData(folder_path, symbol, timeframe)
+    # 簡單判斷是否需要重設 origin（轉品種 / 週期 / bars 大幅變化時）
+    need_reset = False
+    if fixed_origin is None:
+        need_reset = True
+    elif fixed_origin.get("symbol") != symbol or fixed_origin.get("timeframe") != timeframe:
+        need_reset = True
 
-    graph = go.Figure()
     prices = getPriceArray(symbol, timeframe, bars)
 
     if not prices or len(prices) < 8:
         empty = go.Figure()
-        empty.update_layout(title=f"{symbol} - No data available (bars={len(prices) if prices else 0})")
-        return empty, 0, 50, 20, 200, {}, {}, "No data"
+        empty.update_layout(title=f"{symbol} - No data available")
+        return empty, 0, 50, 1, 20, 200, 5, {}, {}, "No data", fixed_origin
 
+    # 計算當前價格範圍（只用於 y 軸顯示）
     max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(prices)
+    current_mid = (max(prices) + min(prices)) / 2
+    lowerBound = round(min(prices) - data_range * 0.1)
+    UpperBound = round(max(prices) + data_range * 0.1)
 
+    # 固定起始坐標邏輯
+    if need_reset or fixed_origin is None:
+        # 用最舊一根 close 做固定起點（可改成 open）
+        fixed_price = prices[0]          # 或者 prices[3] 用第一根 close
+        fixed_origin = {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "fixed_price": fixed_price,
+            "fixed_mid": fixed_price     # 簡化：用固定價格做 midpoint
+        }
+
+    fixed_mid = fixed_origin["fixed_mid"]
+
+    graph = go.Figure()
     domain = domain_value
-    lowerBound = round(prices[0] - data_range)
-    UpperBound = round(prices[0] + data_range)
-
-    interval = max(1, int((UpperBound - lowerBound) / 10))
-    tickvals = list(range(lowerBound, UpperBound + 1, interval))
 
     try:
-        plotly_stock_prices(lowerBound, UpperBound, prices, domain, graph, value)
+        # 傳入固定 midpoint
+        plotly_stock_prices(lowerBound, UpperBound, prices, domain, graph, value, fixed_mid=fixed_mid)
     except Exception as e:
         print(f"plotly_stock_prices error: {e}")
         graph.update_layout(title=f"Plot error: {str(e)}")
 
     graph.update_layout(
-        title=f"{symbol} | TF={timeframe} | Bars={bars} | n={n_intervals}",
+        title=f"{symbol} | TF={timeframe} | Bars={bars} | n={n_intervals} | Origin fixed",
         xaxis=dict(range=[-domain, domain], showgrid=False),
-        yaxis=dict(range=[lowerBound - 10, UpperBound + 10], showgrid=False, tickvals=tickvals),
+        yaxis=dict(range=[lowerBound - 10, UpperBound + 10], showgrid=False),
         showlegend=False,
         height=graph_height,
         width=graph_width
     )
+
     threshold_min, threshold_max, threshold_step, domain_min, domain_max, domain_step, domain_marks, threshold_marks = updateComponents(symbol)
 
     return (
@@ -148,7 +158,8 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         threshold_min, threshold_max, threshold_step,
         domain_min, domain_max, domain_step,
         domain_marks, threshold_marks,
-        f"Threshold: {value} | Domain: {domain_value}"
+        f"Threshold: {value} | Domain: {domain_value} | Origin fixed at {fixed_mid:.2f}",
+        fixed_origin
     )
 
 
