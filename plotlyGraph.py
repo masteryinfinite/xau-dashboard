@@ -1,17 +1,21 @@
 import plotly.graph_objs as go
 
-def plotly_stock_prices(min_val, max_val, prices, domain, graph, threshold):
+def plotly_stock_prices(min_val, max_val, prices, domain, graph, threshold, fixed_mid=None):
     if not prices or len(prices) < 2:
         return
 
-    midpoint = (min_val + max_val) / 2
+    # 優先用固定 midpoint，否則先用原本計算
+    if fixed_mid is not None:
+        midpoint = fixed_mid
+    else:
+        midpoint = (min_val + max_val) / 2
+
     prev_direction = ''
     previousY = prices[0]
     x_coordinate = 0.0
     intermediate_x = 0.0
     intermediate_y = 0.0
 
-    # 收集所有線段座標（大幅減少 trace 數量）
     line_x = []
     line_y = []
     marker_x = []
@@ -19,7 +23,7 @@ def plotly_stock_prices(min_val, max_val, prices, domain, graph, threshold):
 
     interval = max(1, int((max_val - min_val) / 10))
 
-    # 畫 45 度網格（保留原本視覺）
+    # 畫 45 度網格（以固定 midpoint 為中心）
     for i in range(20):
         graph.add_shape(
             type="line",
@@ -46,11 +50,14 @@ def plotly_stock_prices(min_val, max_val, prices, domain, graph, threshold):
             line=dict(color="rgba(214, 219, 223, 0.4)", width=1)
         )
 
-    # 起點
+    # 起點固定喺 (0, midpoint)
     line_x.append(0)
     line_y.append(midpoint)
     marker_x.append(0)
     marker_y.append(midpoint)
+
+    # ===== 以下路徑計算邏輯保持你而家嘅版本 =====
+    # （把你現有嘅 for loop 完整貼返落嚟，只係確保用緊上面嘅 midpoint）
 
     for i in range(1, len(prices)):
         difference = prices[i] - previousY
@@ -159,38 +166,32 @@ def plotly_stock_prices(min_val, max_val, prices, domain, graph, threshold):
                 prev_direction = direction
                 previousY = prices[i]
 
-    # 用少量 trace 畫出整條路徑
+    # 畫路徑
     if line_x:
         graph.add_trace(go.Scatter(
-            x=line_x,
-            y=line_y,
+            x=line_x, y=line_y,
             mode='lines',
             line=dict(color='black', width=1.5),
-            name='path',
             showlegend=False
         ))
 
     if marker_x:
         graph.add_trace(go.Scatter(
-            x=marker_x,
-            y=marker_y,
+            x=marker_x, y=marker_y,
             mode='markers',
             marker=dict(symbol='circle', color='black', size=3),
-            name='points',
             showlegend=False
         ))
 
-    # 最後紅星
+    # 紅星
     graph.add_trace(go.Scatter(
-        x=[x_coordinate],
-        y=[previousY],
+        x=[x_coordinate], y=[previousY],
         mode='markers',
         marker=dict(symbol='star', color='red', size=10),
-        name='latest',
         showlegend=False
     ))
 
-    # 對角線
+    # 主對角線（以固定 midpoint 畫）
     graph.add_trace(go.Scatter(
         x=[-domain, domain],
         y=[midpoint - domain, midpoint + domain],
