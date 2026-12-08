@@ -1,5 +1,5 @@
 from flask import Flask
-from plotlyGraph import plotly_stock_prices
+from plotlyGraph import compute_path_state, draw_path
 from priceArray import getPriceArray
 import plotly.graph_objs as go
 import dash
@@ -9,6 +9,7 @@ from rangeCalculator import calculate_candlestick_range
 from priceRawData import saveInitialData, saveRealTimeData
 from updateGraphComponents import updateComponents
 import os
+import copy
 
 symbols = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "UK100", "HK50", "AUDUSD", "NZDUSD", "USTEC"]
 timeframes = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"]
@@ -23,7 +24,7 @@ dash_app = dash.Dash(
 )
 
 dash_app.layout = html.Div([
-    dcc.Store(id='fixed-origin-store', data=None),  # 記住固定起始坐標 + 累積 history
+    dcc.Store(id='fixed-origin-store', data=None),
     dcc.Graph(id='live-update-graph'),
     dcc.Interval(
         id='interval-component',
@@ -99,7 +100,6 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
     if not os.path.exists(folder_path):
         os.makedirs(folder_path)
 
-    # 轉 Symbol / Timeframe / Number of bars 時都重設 origin + history
     need_reset = False
     if fixed_origin is None:
         need_reset = True
@@ -108,80 +108,115 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
           fixed_origin.get("bars") != bars):
         need_reset = True
 
-    prices = getPriceArray(symbol, timeframe, bars)
+    flat, new_bars = getPriceArray(symbol, timeframe, bars)
 
-    if not prices or len(prices) < 8:
+    if not flat or len(flat) < 8 or not new_bars:
         empty = go.Figure()
         empty.update_layout(title=f"{symbol} - No data available")
         return empty, 0, 50, 1, 20, 200, 5, {}, {}, "No data", fixed_origin
 
-    # ===== 累積 history 邏輯 =====
+    # ===== 真正累積 =====
     if need_reset:
-        # 第一次或切換參數：用當前 window 做起點，固定 origin
-        history = list(prices)
-        fixed_mid = prices[0]          # 最舊一根 open 做固定起點（可改 prices[3] 用 close）
-        last_returned = list(prices)
+        history_dict = {b["openTime"]: b for b in new_bars}
+        first_bar = new_bars[0]
+        fixed_mid = first_bar["open"]
+
+        prices = []
+        for b in sorted(history_dict.values(), key=lambda x: x["openTime"]):
+            prices.extend([b["open"], b["high"], b["low"], b["close"]])
+
+        max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(prices)
+        lowerBound = round(min(prices) - data_range * 0.1)
+        UpperBound = round(max(prices) + data_range * 0.1)
+
+        path_state = compute_path_state(
+            prices, fixed_mid, value, lowerBound, state=None
+        )
+
+        closed_bars = [b for b in new_bars if not b.get("isOpen", False)]
+        last_committed = closed_bars[-1]["openTime"] if closed_bars else new_bars[-1]["openTime"]
+
         fixed_origin = {
             "symbol": symbol,
             "timeframe": timeframe,
             "bars": bars,
             "fixed_mid": fixed_mid,
-            "history": history,
-            "last_returned": last_returned
+            "history_dict": history_dict,
+            "path_state": path_state,
+            "last_committed_openTime": last_committed
         }
+
+        graph = go.Figure()
+        draw_path(graph, path_state, fixed_mid, domain_value, lowerBound, UpperBound)
+
     else:
-        history = list(fixed_origin.get("history", []))
-        last_returned = list(fixed_origin.get("last_returned", []))
+        history_dict = dict(fixed_origin.get("history_dict", {}))
         fixed_mid = fixed_origin["fixed_mid"]
+        path_state = fixed_origin.get("path_state")
+        last_committed = fixed_origin.get("last_committed_openTime")
 
-        # 偵測新 bar 或 last bar 更新
-        if last_returned and len(prices) == len(last_returned) and len(prices) >= 8:
-            # 情況 1：window 向右滑了一根（新 bar 出現）
-            if last_returned[4:] == prices[:-4]:
-                history.extend(prices[-4:])
-                last_returned = list(prices)
-            # 情況 2：同一根 bar 的 OHLC 更新（intra-bar）
-            elif last_returned != prices:
-                if len(history) >= 4:
-                    history = history[:-4] + list(prices[-4:])
-                last_returned = list(prices)
-            # 否則完全一樣，history 不變
-        else:
-            # fallback：長度不同或第一次對不上，直接用最新 window（保留 fixed_mid）
-            history = list(prices)
-            last_returned = list(prices)
+        for b in new_bars:
+            history_dict[b["openTime"]] = b
+
+        sorted_all = sorted(history_dict.values(), key=lambda x: x["openTime"])
+
+        new_closed_prices = []
+        new_last_committed = last_committed
+        for b in sorted_all:
+            if last_committed and b["openTime"] <= last_committed:
+                continue
+            if b.get("isOpen", False):
+                break
+            new_closed_prices.extend([b["open"], b["high"], b["low"], b["close"]])
+            new_last_committed = b["openTime"]
+
+        all_prices = []
+        for b in sorted_all:
+            all_prices.extend([b["open"], b["high"], b["low"], b["close"]])
+        max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(all_prices)
+        lowerBound = round(min(all_prices) - data_range * 0.1)
+        UpperBound = round(max(all_prices) + data_range * 0.1)
+
+        if path_state is None:
+            path_state = compute_path_state(
+                all_prices, fixed_mid, value, lowerBound, state=None
+            )
+        elif new_closed_prices:
+            path_state = compute_path_state(
+                [], fixed_mid, value, lowerBound,
+                state=path_state,
+                only_new_prices=new_closed_prices
+            )
+
+        # 臨時處理 open bar（只影響畫圖）
+        draw_state = path_state
+        open_bars = [b for b in sorted_all if b.get("isOpen", False)]
+        if open_bars and path_state is not None:
+            open_bar = open_bars[-1]
+            temp_prices = [open_bar["open"], open_bar["high"], open_bar["low"], open_bar["close"]]
+            draw_state = compute_path_state(
+                [], fixed_mid, value, lowerBound,
+                state=copy.deepcopy(path_state),
+                only_new_prices=temp_prices
+            )
 
         fixed_origin = {
             "symbol": symbol,
             "timeframe": timeframe,
             "bars": bars,
             "fixed_mid": fixed_mid,
-            "history": history,
-            "last_returned": last_returned
+            "history_dict": history_dict,
+            "path_state": path_state,
+            "last_committed_openTime": new_last_committed
         }
 
-    # 用完整累積 history 來畫路徑（原有 logic 不變）
-    prices = history
+        graph = go.Figure()
+        draw_path(graph, draw_state, fixed_mid, domain_value, lowerBound, UpperBound)
 
-    # 計算當前價格範圍（只用於 y 軸顯示）
-    max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(prices)
-    lowerBound = round(min(prices) - data_range * 0.1)
-    UpperBound = round(max(prices) + data_range * 0.1)
-
-    graph = go.Figure()
-    domain = domain_value
-
-    try:
-        # 傳入固定 midpoint，路徑由 fixed_mid 開始累積計算
-        plotly_stock_prices(lowerBound, UpperBound, prices, domain, graph, value, fixed_mid=fixed_mid)
-    except Exception as e:
-        print(f"plotly_stock_prices error: {e}")
-        graph.update_layout(title=f"Plot error: {str(e)}")
-
-    bar_count = len(history) // 4
+    bar_count = len(fixed_origin["history_dict"])
     graph.update_layout(
-        title=f"{symbol} | TF={timeframe} | Bars={bar_count} (accum) | n={n_intervals} | Origin fixed",
-        xaxis=dict(range=[-domain, domain], showgrid=False),
+        title=f"{symbol} | TF={timeframe} | Bars={bar_count} (true accum) | n={n_intervals} | Origin fixed",
+        xaxis=dict(range=[-domain_value, domain_value], showgrid=False),
         yaxis=dict(range=[lowerBound - 10, UpperBound + 10], showgrid=False),
         showlegend=False,
         height=graph_height,
