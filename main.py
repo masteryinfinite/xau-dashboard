@@ -23,7 +23,7 @@ dash_app = dash.Dash(
 )
 
 dash_app.layout = html.Div([
-    dcc.Store(id='fixed-origin-store', data=None),  # 記住固定起始坐標
+    dcc.Store(id='fixed-origin-store', data=None),  # 記住固定起始坐標 + 累積 history
     dcc.Graph(id='live-update-graph'),
     dcc.Interval(
         id='interval-component',
@@ -99,12 +99,12 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
     if not os.path.exists(folder_path):
         os.makedirs(folder_path)
 
-    # 轉 Symbol / Timeframe / Number of bars 時都重設 origin
+    # 轉 Symbol / Timeframe / Number of bars 時都重設 origin + history
     need_reset = False
     if fixed_origin is None:
         need_reset = True
-    elif (fixed_origin.get("symbol") != symbol or 
-          fixed_origin.get("timeframe") != timeframe or 
+    elif (fixed_origin.get("symbol") != symbol or
+          fixed_origin.get("timeframe") != timeframe or
           fixed_origin.get("bars") != bars):
         need_reset = True
 
@@ -115,38 +115,72 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         empty.update_layout(title=f"{symbol} - No data available")
         return empty, 0, 50, 1, 20, 200, 5, {}, {}, "No data", fixed_origin
 
-    # 計算當前價格範圍（只用於 y 軸顯示）
-    max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(prices)
-    current_mid = (max(prices) + min(prices)) / 2
-    lowerBound = round(min(prices) - data_range * 0.1)
-    UpperBound = round(max(prices) + data_range * 0.1)
-
-    # 固定起始坐標邏輯
-    if need_reset or fixed_origin is None:
-        # 用最舊一根 close 做固定起點（可改成 open）
-        fixed_price = prices[0]          # 或者 prices[3] 用第一根 close
+    # ===== 累積 history 邏輯 =====
+    if need_reset:
+        # 第一次或切換參數：用當前 window 做起點，固定 origin
+        history = list(prices)
+        fixed_mid = prices[0]          # 最舊一根 open 做固定起點（可改 prices[3] 用 close）
+        last_returned = list(prices)
         fixed_origin = {
             "symbol": symbol,
             "timeframe": timeframe,
-            "bars": bars,                 # ← 新增
-            "fixed_price": fixed_price,
-            "fixed_mid": fixed_price
+            "bars": bars,
+            "fixed_mid": fixed_mid,
+            "history": history,
+            "last_returned": last_returned
+        }
+    else:
+        history = list(fixed_origin.get("history", []))
+        last_returned = list(fixed_origin.get("last_returned", []))
+        fixed_mid = fixed_origin["fixed_mid"]
+
+        # 偵測新 bar 或 last bar 更新
+        if last_returned and len(prices) == len(last_returned) and len(prices) >= 8:
+            # 情況 1：window 向右滑了一根（新 bar 出現）
+            if last_returned[4:] == prices[:-4]:
+                history.extend(prices[-4:])
+                last_returned = list(prices)
+            # 情況 2：同一根 bar 的 OHLC 更新（intra-bar）
+            elif last_returned != prices:
+                if len(history) >= 4:
+                    history = history[:-4] + list(prices[-4:])
+                last_returned = list(prices)
+            # 否則完全一樣，history 不變
+        else:
+            # fallback：長度不同或第一次對不上，直接用最新 window（保留 fixed_mid）
+            history = list(prices)
+            last_returned = list(prices)
+
+        fixed_origin = {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "bars": bars,
+            "fixed_mid": fixed_mid,
+            "history": history,
+            "last_returned": last_returned
         }
 
-    fixed_mid = fixed_origin["fixed_mid"]
+    # 用完整累積 history 來畫路徑（原有 logic 不變）
+    prices = history
+
+    # 計算當前價格範圍（只用於 y 軸顯示）
+    max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(prices)
+    lowerBound = round(min(prices) - data_range * 0.1)
+    UpperBound = round(max(prices) + data_range * 0.1)
 
     graph = go.Figure()
     domain = domain_value
 
     try:
-        # 傳入固定 midpoint
+        # 傳入固定 midpoint，路徑由 fixed_mid 開始累積計算
         plotly_stock_prices(lowerBound, UpperBound, prices, domain, graph, value, fixed_mid=fixed_mid)
     except Exception as e:
         print(f"plotly_stock_prices error: {e}")
         graph.update_layout(title=f"Plot error: {str(e)}")
 
+    bar_count = len(history) // 4
     graph.update_layout(
-        title=f"{symbol} | TF={timeframe} | Bars={bars} | n={n_intervals} | Origin fixed",
+        title=f"{symbol} | TF={timeframe} | Bars={bar_count} (accum) | n={n_intervals} | Origin fixed",
         xaxis=dict(range=[-domain, domain], showgrid=False),
         yaxis=dict(range=[lowerBound - 10, UpperBound + 10], showgrid=False),
         showlegend=False,
@@ -161,7 +195,7 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         threshold_min, threshold_max, threshold_step,
         domain_min, domain_max, domain_step,
         domain_marks, threshold_marks,
-        f"Threshold: {value} | Domain: {domain_value} | Origin fixed at {fixed_mid:.2f}",
+        f"Threshold: {value} | Domain: {domain_value} | Origin fixed at {fixed_mid:.2f} | Accum bars: {bar_count}",
         fixed_origin
     )
 
