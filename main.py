@@ -9,7 +9,6 @@ from rangeCalculator import calculate_candlestick_range
 from priceRawData import saveInitialData, saveRealTimeData
 from updateGraphComponents import updateComponents
 import os
-import copy
 
 symbols = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "UK100", "HK50", "AUDUSD", "NZDUSD", "USTEC"]
 timeframes = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"]
@@ -115,10 +114,14 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         empty.update_layout(title=f"{symbol} - No data available")
         return empty, 0, 50, 1, 20, 200, 5, {}, {}, "No data", fixed_origin
 
-    # ===== 真正累積 =====
+    # ===== 只處理已收市 candle =====
     if need_reset:
-        history_dict = {b["openTime"]: b for b in new_bars}
-        first_bar = new_bars[0]
+        closed_bars = [b for b in new_bars if not b.get("isOpen", False)]
+        if not closed_bars:
+            closed_bars = new_bars
+
+        history_dict = {b["openTime"]: b for b in closed_bars}
+        first_bar = closed_bars[0]
         fixed_mid = first_bar["open"]
 
         prices = []
@@ -133,8 +136,7 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
             prices, fixed_mid, value, lowerBound, state=None
         )
 
-        closed_bars = [b for b in new_bars if not b.get("isOpen", False)]
-        last_committed = closed_bars[-1]["openTime"] if closed_bars else new_bars[-1]["openTime"]
+        last_committed = closed_bars[-1]["openTime"]
 
         fixed_origin = {
             "symbol": symbol,
@@ -155,24 +157,33 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         path_state = fixed_origin.get("path_state")
         last_committed = fixed_origin.get("last_committed_openTime")
 
-        for b in new_bars:
-            history_dict[b["openTime"]] = b
-
-        sorted_all = sorted(history_dict.values(), key=lambda x: x["openTime"])
-
         new_closed_prices = []
         new_last_committed = last_committed
-        for b in sorted_all:
-            if last_committed and b["openTime"] <= last_committed:
-                continue
+
+        for b in new_bars:
             if b.get("isOpen", False):
-                break
+                # 仲未收市 → 完全忽略
+                continue
+
+            open_time = b["openTime"]
+
+            if open_time in history_dict:
+                continue
+
+            # 全新 closed bar → 加入
+            history_dict[open_time] = b
             new_closed_prices.extend([b["open"], b["high"], b["low"], b["close"]])
-            new_last_committed = b["openTime"]
+            new_last_committed = open_time
 
         all_prices = []
-        for b in sorted_all:
+        for b in sorted(history_dict.values(), key=lambda x: x["openTime"]):
             all_prices.extend([b["open"], b["high"], b["low"], b["close"]])
+
+        if not all_prices:
+            empty = go.Figure()
+            empty.update_layout(title=f"{symbol} - Waiting for closed bars")
+            return empty, 0, 50, 1, 20, 200, 5, {}, {}, "Waiting for closed bar", fixed_origin
+
         max_range, data_range, mean_range, std_range, iqr = calculate_candlestick_range(all_prices)
         lowerBound = round(min(all_prices) - data_range * 0.1)
         UpperBound = round(max(all_prices) + data_range * 0.1)
@@ -187,18 +198,7 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
                 state=path_state,
                 only_new_prices=new_closed_prices
             )
-
-        # 臨時處理 open bar（只影響畫圖）
-        draw_state = path_state
-        open_bars = [b for b in sorted_all if b.get("isOpen", False)]
-        if open_bars and path_state is not None:
-            open_bar = open_bars[-1]
-            temp_prices = [open_bar["open"], open_bar["high"], open_bar["low"], open_bar["close"]]
-            draw_state = compute_path_state(
-                [], fixed_mid, value, lowerBound,
-                state=copy.deepcopy(path_state),
-                only_new_prices=temp_prices
-            )
+        # else: 冇新 closed bar → path_state 完全唔郁
 
         fixed_origin = {
             "symbol": symbol,
@@ -211,11 +211,11 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         }
 
         graph = go.Figure()
-        draw_path(graph, draw_state, fixed_mid, domain_value, lowerBound, UpperBound)
+        draw_path(graph, path_state, fixed_mid, domain_value, lowerBound, UpperBound)
 
     bar_count = len(fixed_origin["history_dict"])
     graph.update_layout(
-        title=f"{symbol} | TF={timeframe} | Bars={bar_count} (true accum) | n={n_intervals} | Origin fixed",
+        title=f"{symbol} | TF={timeframe} | Closed bars={bar_count} (true accum) | n={n_intervals}",
         xaxis=dict(range=[-domain_value, domain_value], showgrid=False),
         yaxis=dict(range=[lowerBound - 10, UpperBound + 10], showgrid=False),
         showlegend=False,
@@ -230,7 +230,7 @@ def update_graph(n_intervals, graph_height, graph_width, value, symbol, timefram
         threshold_min, threshold_max, threshold_step,
         domain_min, domain_max, domain_step,
         domain_marks, threshold_marks,
-        f"Threshold: {value} | Domain: {domain_value} | Origin fixed at {fixed_mid:.2f} | Accum bars: {bar_count}",
+        f"Threshold: {value} | Domain: {domain_value} | Origin fixed at {fixed_mid:.2f} | Closed bars: {bar_count}",
         fixed_origin
     )
 
