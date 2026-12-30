@@ -11,7 +11,7 @@ from updateGraphComponents import updateComponents
 import os
 
 symbols = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "UK100", "HK50", "AUDUSD", "NZDUSD", "USTEC"]
-timeframes = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"]
+timeframes = ["M1","M5", "M15", "M30", "H1", "H4", "D1", "W1"]
 
 app = Flask(__name__)
 
